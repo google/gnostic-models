@@ -102,3 +102,29 @@ func TestParseAndResolveReferences(t *testing.T) {
 		t.Fatal("expected error with infoCache disabled")
 	}
 }
+
+func TestParseDocumentErrorFormatting(t *testing.T) {
+	spec := `{"swagger":"2.0","info":{"title":"x","version":"1"},"paths":{},"definitions":{"A":{"bad":1}}}`
+	_, err := ParseDocument([]byte(spec))
+	if err == nil || !strings.Contains(err.Error(), "$root.definitions.A has invalid property: bad") {
+		t.Fatalf("shallow parse error = %v", err)
+	}
+
+	const depth = 2000
+	deep := `{"swagger":"2.0","info":{"title":"x","version":"1"},"paths":{},"definitions":{"A":` +
+		strings.Repeat(`{"bad":1,"allOf":[`, depth) +
+		`{"bad":1}` +
+		strings.Repeat(`]}`, depth) + `}}`
+	_, err = ParseDocument([]byte(deep))
+	if err == nil {
+		t.Fatal("expected error for deeply nested invalid schema")
+	}
+	got := err.Error()
+	lines := strings.Split(got, "\n")
+	if len(got) > 64*1024 || len(lines) != 101 || lines[100] != "... and 1901 more errors" {
+		t.Fatalf("unexpected deep error formatting: len=%d lines=%d last=%q", len(got), len(lines), lines[len(lines)-1])
+	}
+	if !strings.Contains(lines[0], "$root.definitions.A has invalid property: bad") || !strings.Contains(lines[99], "....allOf.") {
+		t.Fatalf("unexpected formatted lines: first=%q line99=%q", lines[0], lines[99])
+	}
+}

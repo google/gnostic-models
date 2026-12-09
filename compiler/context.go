@@ -15,7 +15,15 @@
 package compiler
 
 import (
+	"slices"
+	"strings"
+
 	yaml "go.yaml.in/yaml/v3"
+)
+
+const (
+	maxContextDescriptionDepth = 64
+	maxContextDescriptionBytes = 4096
 )
 
 // Context contains state of the compiler as it traverses a document.
@@ -41,9 +49,16 @@ func NewContext(name string, node *yaml.Node, parent *Context) *Context {
 
 // Description returns a text description of the compiler state
 func (context *Context) Description() string {
-	name := context.Name
-	if context.Parent != nil {
-		name = context.Parent.Description() + "." + name
+	var names []string
+	size := 0
+	for c := context; c != nil; c = c.Parent {
+		if len(names) == maxContextDescriptionDepth || (len(names) > 0 && size+len(c.Name)+1 > maxContextDescriptionBytes) {
+			names = append(names, "...")
+			break
+		}
+		names = append(names, c.Name)
+		size += len(c.Name) + 1
 	}
-	return name
+	slices.Reverse(names)
+	return strings.Join(names, ".")
 }
