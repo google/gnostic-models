@@ -14,7 +14,15 @@
 
 package compiler
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	maxErrorGroupRender = 100
+	maxErrorGroupBytes  = 64 * 1024
+)
 
 // Error represents compiler errors and their location in the document.
 type Error struct {
@@ -59,12 +67,37 @@ func NewErrorGroupOrNil(errors []error) error {
 }
 
 func (group *ErrorGroup) Error() string {
-	result := ""
-	for i, err := range group.Errors {
-		if i > 0 {
-			result += "\n"
-		}
-		result += err.Error()
+	var b strings.Builder
+	var rendered, omitted int
+	group.writeErrors(&b, &rendered, &omitted)
+	if omitted == 1 {
+		b.WriteString("\n... and 1 more error")
+	} else if omitted > 1 {
+		fmt.Fprintf(&b, "\n... and %d more errors", omitted)
 	}
-	return result
+	return b.String()
+}
+
+func (group *ErrorGroup) writeErrors(b *strings.Builder, rendered, omitted *int) {
+	if group == nil {
+		return
+	}
+	for _, err := range group.Errors {
+		if err == nil {
+			continue
+		}
+		if sub, ok := err.(*ErrorGroup); ok {
+			sub.writeErrors(b, rendered, omitted)
+			continue
+		}
+		if *rendered < maxErrorGroupRender && b.Len() < maxErrorGroupBytes {
+			if *rendered > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(err.Error())
+			*rendered++
+		} else {
+			*omitted++
+		}
+	}
 }
